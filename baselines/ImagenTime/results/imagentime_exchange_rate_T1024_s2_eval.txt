@@ -1,0 +1,51 @@
+
+============================================================
+Evaluating: imagentime_exchange_rate_T1024_s2
+Seed: 2
+Real data shape:      (6565, 1024, 8)
+Generated data shape: (10000, 1024, 8)
+============================================================
+
+### Discriminative Score ###
+  Iter 0: 0.002285
+  Iter 1: 0.006093
+  Iter 2: 0.007997
+  Iter 3: 0.001142
+  Iter 4: 0.022468
+Final Score: 0.008 ± 0.008
+
+### Predictive Score ###
+  Iter 0: 0.063723
+  Iter 1: 0.022382
+  Iter 2: 0.022674
+  Iter 3: 0.027156
+  Iter 4: 0.026779
+Final Score: 0.033 ± 0.016
+
+### Context-FID Score ###
+  Iter 0: 0.041581
+  Iter 1: 0.034865
+  Iter 2: 0.032006
+  Iter 3: 0.032724
+  Iter 4: 0.027050
+Final Score: 0.034 ± 0.005
+
+### Cross-Correlation Score ###
+  Iter 0: 0.059426
+  Iter 1: 0.070958
+  Iter 2: 0.048625
+  Iter 3: 0.051643
+  Iter 4: 0.050931
+Final Score: 0.056 ± 0.008
+
+
+============================================================
+SUMMARY: imagentime_exchange_rate_T1024_s2
+============================================================
+Discriminative:    0.008 ± 0.008
+Predictive:        0.033 ± 0.016
+Context-FID:       0.034 ± 0.005
+Cross-Correlation: 0.056 ± 0.008
+============================================================
+
+Memorization: median NN distance generated->train 5.113 | train->train (non-overlapping) 91.540 | ratio 0.056

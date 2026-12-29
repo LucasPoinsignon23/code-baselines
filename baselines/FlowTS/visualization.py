@@ -1,0 +1,556 @@
+"""
+Post-generation visualisation for FlowTS / FM-TS — IDENTICAL figures to the
+Flow-Matching and WaveletDiff repos, so the three are directly comparable.
+
+  1. tsne.png                 -- t-SNE embedding, real vs generated.
+  2. probability_density.png  -- KDE of the marginal value distribution.
+  3. samples_grid.png         -- 5 random REAL windows vs 5 random GENERATED windows.
+
+Called automatically at the end of main.py's unconditional sampling branch, and
+usable standalone:
+
+    export results_folder=./Checkpoints_stock
+    python visualization.py --config_file Config/stocks.yaml --name stock --long_len 24
+
+WHERE THE ARRAYS COME FROM. CustomDataset.__getsamples writes the real windows to
+<results_folder>/samples/<name>_norm_truth_<window>_train.npy, and main.py writes the
+generated ones to <results_folder>/ddpm_fake_<args.name>_<long_len>.npy. Both are in
+the scaler's [0, 1] space: the dataset applies MinMaxScaler (fit on the RAW series)
+then normalize_to_neg_one_to_one, and both dumps are passed back through
+unnormalize_to_zero_to_one. Note `name` (the dataset key inside the config) and
+`args.name` (the run label) are different strings and both are needed.
+
+Preprocessing then matches the other two repos exactly:
+    (i)  align:  n = min(N_real, N_gen), sample without replacement from both;
+    (ii) min-max scale BOTH arrays with statistics from the REAL data only,
+             x_scaled = (x - min_real) / (max_real - min_real).
+Step (ii) is not a no-op even though the arrays are already in [0, 1]: the scaler was
+fit on the full raw series, whereas these are windows, and for proportion < 1 only a
+subset of them.
+"""
+
+import matplotlib
+matplotlib.use("Agg")          # headless-safe (HPC / SLURM nodes without a display)
+
+import inspect
+from pathlib import Path
+
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.manifold import TSNE
+
+# torch is imported lazily inside generate_samples_from_model so that the plotting
+# helpers below can be reused on plain .npy files without a torch runtime.
+
+
+# ----------------------------------------------------------------------------------
+# Preprocessing — exact evaluate.py protocol
+# ----------------------------------------------------------------------------------
+
+def align_and_minmax_scale(real: np.ndarray, generated: np.ndarray, seed: int = None):
+    """Align sample counts and min-max scale both arrays using REAL statistics.
+
+    Args:
+        real:      (N_real, T, D)
+        generated: (N_gen,  T, D)
+    Returns:
+        real_scaled, generated_scaled, num_samples
+    """
+    rng = np.random.default_rng(seed)
+    num_samples = min(len(real), len(generated))
+    real = real[rng.choice(len(real), num_samples, replace=False)]
+    generated = generated[rng.choice(len(generated), num_samples, replace=False)]
+
+    data_min = np.min(real, axis=(0, 1), keepdims=True)
+    data_max = np.max(real, axis=(0, 1), keepdims=True)
+    denom = np.where((data_max - data_min) == 0, 1.0, (data_max - data_min))
+
+    real = (real - data_min) / denom
+    generated = (generated - data_min) / denom
+    return real, generated, num_samples
+
+
+def _flatten_for_tsne(x: np.ndarray, agg: str = "mean") -> np.ndarray:
+    """Map (N, T, D) windows to (N, p) vectors fed to t-SNE.
+
+    agg="mean"    -> average over the feature axis, p = T   (TimeGAN / Diffusion-TS convention)
+    agg="flatten" -> concatenate all channels,     p = T * D
+    """
+    if agg == "mean":
+        return x.mean(axis=2)
+    if agg == "flatten":
+        return x.reshape(len(x), -1)
+    raise ValueError(f"Unknown agg='{agg}' (use 'mean' or 'flatten')")
+
+
+def _make_tsne(perplexity: float, n_iter: int, seed: int,
+               init: str = "pca", learning_rate="auto") -> TSNE:
+    """TSNE compatible with sklearn <1.5 (n_iter) and >=1.5 (max_iter).
+
+    Defaults reproduce WaveletDiff's src/evaluation/metric_utils.py::visualization,
+    which calls TSNE(n_components=2, verbose=1, perplexity=30, max_iter=300) and
+    therefore inherits the sklearn defaults init='pca', learning_rate='auto'.
+    """
+    kwargs = dict(n_components=2, perplexity=perplexity, init=init,
+                  learning_rate=learning_rate, random_state=seed, verbose=0)
+    if "max_iter" in inspect.signature(TSNE.__init__).parameters:
+        return TSNE(max_iter=n_iter, **kwargs)
+    return TSNE(n_iter=n_iter, **kwargs)
+
+
+def destandardize(x: np.ndarray, norm_stats) -> np.ndarray:
+    """Undo the loaders' feature-wise standardisation, returning ORIGINAL data units.
+
+    create_sliding_windows applies z = (x - mean) / std with per-feature statistics
+    computed over the whole series before windowing, so the inverse is simply
+        x = z * std + mean
+    broadcast over (N, T, D). norm_stats=None (normalize_data: false) -> identity.
+    """
+    if norm_stats is None:
+        return x
+    mean = np.asarray(norm_stats["mean"], dtype=np.float64).reshape(1, 1, -1)
+    std = np.asarray(norm_stats["std"], dtype=np.float64).reshape(1, 1, -1)
+    return x * std + mean
+
+
+def _scaler_bounds(config):
+    """Per-feature (min, max) of the MinMaxScaler the dataset fit on the RAW series.
+
+    Refitting MinMaxScaler on the same file is deterministic, so this reproduces
+    dataset.scaler exactly without importing the dataset (which would build every
+    window and write .npy dumps). Returns None when the raw file cannot be read.
+    """
+    import pandas as pd
+    p = config["dataloader"]["train_dataset"]["params"]
+    root, name = p.get("data_root"), p.get("name", "")
+    if root is None:
+        # e.g. MuJoCoDataset, which generates trajectories instead of reading a file:
+        # there is no raw series to invert against, so leave the grid in [0, 1].
+        print("[viz] config has no data_root; grid stays in [0, 1].")
+        return None
+    try:
+        if str(root).endswith(".npy"):
+            arr = np.load(root).astype(np.float64)
+            flat = arr.reshape(-1, arr.shape[-1])
+        elif str(root).endswith(".csv"):
+            df = pd.read_csv(root, header=0)
+            if name == "etth":            # upstream CustomDataset.read_data drops col 0
+                df = df.drop(df.columns[0], axis=1)
+            flat = df.values.astype(np.float64)
+        else:                              # fMRIDataset: a directory holding sim4.mat
+            from scipy import io
+            flat = io.loadmat(str(root).rstrip("/") + "/sim4.mat")["ts"].astype(np.float64)
+        return flat.min(axis=0), flat.max(axis=0)
+    except Exception as exc:
+        print(f"[viz] could not read {root} ({type(exc).__name__}: {exc}); "
+              f"grid stays in [0, 1].")
+        return None
+
+
+def to_original_units(x: np.ndarray, bounds) -> np.ndarray:
+    """Invert MinMaxScaler: x in [0, 1] -> original data units. None -> identity."""
+    if bounds is None:
+        return x
+    lo, hi = bounds
+    return x * (hi - lo).reshape(1, 1, -1) + lo.reshape(1, 1, -1)
+
+
+def locate_arrays(results_folder, dataset_name, run_name, window=24, long_len=24):
+    """Resolve (real, generated) .npy paths written by the dataset and by main.py."""
+    root = Path(results_folder)
+    real_p = root / "samples" / f"{dataset_name}_norm_truth_{window}_train.npy"
+    if not real_p.exists():
+        cands = sorted((root / "samples").glob(f"{dataset_name}_norm_truth_*_train.npy"))
+        if not cands:
+            raise FileNotFoundError(
+                f"No ground-truth array under {root/'samples'}. It is written by the "
+                f"dataset when save2npy: True — run training or sampling first.")
+        real_p = cands[0]
+
+    gen_p = root / f"ddpm_fake_{run_name}_{long_len}.npy"
+    if not gen_p.exists():
+        cands = sorted(root.glob("ddpm_fake_*.npy"), key=lambda q: q.stat().st_mtime)
+        if not cands:
+            raise FileNotFoundError(
+                f"No generated array in {root}. Expected ddpm_fake_<name>_<long_len>.npy "
+                f"— run main.py without --train first.")
+        gen_p = cands[-1]              # most recent, not first by name
+        if len(cands) > 1:
+            print(f"[viz] {len(cands)} generated arrays present; using {gen_p.name}")
+    return real_p, gen_p
+
+
+# ----------------------------------------------------------------------------------
+# Figure 1 — t-SNE + probability density
+# ----------------------------------------------------------------------------------
+
+def plot_tsne(real: np.ndarray,
+              generated: np.ndarray,
+              save_path,
+              n_tsne: int = 1000,
+              perplexity: float = 30.0,
+              n_iter: int = 300,
+              tsne_init: str = "pca",
+              tsne_learning_rate="auto",
+              point_size: float = 12.0,
+              point_alpha: float = 0.5,
+              agg: str = "mean",
+              seed: int = 42):
+    """Joint t-SNE embedding of real and generated windows, saved as its own figure.
+
+    Follows WaveletDiff's metric_utils.visualization():
+      * anal_sample_no = min(1000, len(real));
+      * ONE permutation index applied to BOTH arrays;
+      * each window reduced to its feature-mean, x_bar[i, t] = (1/D) sum_d x[i, t, d];
+      * real and generated stacked and embedded by a SINGLE t-SNE fit (t-SNE has no
+        out-of-sample extension, so two separate fits would not be comparable);
+      * TSNE(perplexity=30, init='pca', learning_rate='auto').
+
+    ITERATIONS: WaveletDiff's metric_utils.visualization hardcodes max_iter=300, but
+    the figures in the paper span roughly +/-100, which 300 iterations cannot produce
+    -- at 300 the optimiser is still inside the early-exaggeration phase and the
+    embedding stays near its initialisation scale (+/-13 measured on ETTh1). The same
+    data at max_iter=1000 spans +/-75, at 3000 +/-98. The default here stays at 300,
+    matching the shipped code; pass n_iter=1000 to converge and reproduce the
+    published scale.
+
+    SAMPLE COUNT: the extent is essentially independent of n (12.7 -> 13.4 going from
+    1000 to 10000 per class), so n controls only how dense the cloud looks. n_tsne<=0
+    embeds every aligned window.
+
+    WaveletDiff leaves alpha=0.2 and the DEFAULT marker size (s ~ 36); at 2000 points
+    those big translucent discs overlap into a blur, so the defaults here are s=12,
+    alpha=0.5 — same embedding, individually resolvable points. Pass point_size=None,
+    point_alpha=0.2 for their exact rendering.
+    """
+    save_path = Path(save_path)
+    rng = np.random.default_rng(seed)
+
+    n = (min(len(real), len(generated)) if n_tsne is None or n_tsne <= 0
+         else min(n_tsne, len(real), len(generated)))
+    idx = rng.permutation(min(len(real), len(generated)))[:n]
+    joint = np.concatenate([_flatten_for_tsne(real[idx], agg=agg),
+                            _flatten_for_tsne(generated[idx], agg=agg)], axis=0)
+    perp = float(min(perplexity, max(5.0, (2 * n - 1) / 3.0 - 1)))
+    emb = _make_tsne(perp, n_iter, seed,
+                     init=tsne_init, learning_rate=tsne_learning_rate).fit_transform(joint)
+
+    fig, ax = plt.subplots(1, 1, figsize=(6.5, 5.5))
+    scatter_kw = {"edgecolors": "none"}
+    if point_size is not None:
+        scatter_kw["s"] = point_size
+    ax.scatter(emb[:n, 0], emb[:n, 1], c="red", alpha=point_alpha, label="Real", **scatter_kw)
+    ax.scatter(emb[n:, 0], emb[n:, 1], c="blue", alpha=point_alpha, label="Generated", **scatter_kw)
+    leg = ax.legend(loc="upper right", framealpha=0.9)
+    for h in getattr(leg, "legend_handles", getattr(leg, "legendHandles", [])):
+        h.set_alpha(1.0)
+
+    plt.tight_layout()
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(save_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[viz] t-SNE saved to {save_path} "
+          f"({n} windows/class, perplexity={perp:.1f})")
+
+
+def plot_density(real: np.ndarray,
+                 generated: np.ndarray,
+                 save_path,
+                 agg: str = "pooled",
+                 max_kde_points: int = 200_000,
+                 seed: int = 42):
+    """KDE of the marginal value distribution, saved as its own figure.
+
+    agg="pooled" (default) uses every scalar value (all windows, all time steps, all
+    channels): the empirical marginal of the min-max-scaled data, supported on [0, 1]
+    for the real series by construction.
+
+    agg="mean" first averages over the feature axis, x_bar[i, t] = (1/D) sum_d
+    x[i, t, d], which is what Diffusion-TS / FlowTS plot. BE AWARE THESE ARE NOT
+    INTERCHANGEABLE. Averaging over D channels cancels per-channel errors, so it is a
+    much weaker test: on ETTh1, a generator that over-smooths the marginal scores a
+    Wasserstein distance of 0.146 pooled versus 0.0033 channel-mean -- a factor of 44.
+    Use "mean" to compare against published figures, "pooled" to actually stress the
+    model. Neither is measured by the discriminative / predictive / context-FID /
+    correlational scores, so a good metric table and an over-smoothed pooled density
+    are perfectly consistent.
+
+    Values are subsampled to max_kde_points because gaussian_kde costs O(n x grid) and
+    2e5 draws already exceed what the bandwidth can resolve.
+    """
+    if agg not in ("pooled", "mean"):
+        raise ValueError(f"Unknown agg='{agg}' (use 'pooled' or 'mean')")
+    save_path = Path(save_path)
+    rng = np.random.default_rng(seed)
+
+    def _pool(x):
+        v = (x.mean(axis=2) if agg == "mean" else x).ravel()
+        if v.size > max_kde_points:
+            v = v[rng.choice(v.size, max_kde_points, replace=False)]
+        return v
+
+    fig, ax = plt.subplots(1, 1, figsize=(6.5, 4.5))
+    sns.kdeplot(x=_pool(real), fill=True, color="red", alpha=0.35,
+                linewidth=1.5, label="Real", ax=ax)
+    sns.kdeplot(x=_pool(generated), fill=True, color="blue", alpha=0.35,
+                linewidth=1.5, label="Generated", ax=ax)
+    ax.set_xlabel("Data Value")
+    ax.set_ylabel("Probability Density")
+    ax.legend(loc="upper right", framealpha=0.9)
+
+    plt.tight_layout()
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(save_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[viz] probability density saved to {save_path} (agg='{agg}')")
+
+
+# ----------------------------------------------------------------------------------
+# Figure 2 — 5 real windows vs 5 generated windows
+# ----------------------------------------------------------------------------------
+
+def plot_series_grid(real: np.ndarray,
+                     generated: np.ndarray,
+                     save_path,
+                     n_series: int = 5,
+                     channels=None,
+                     center: str = "none",
+                     share_y: str = "row",
+                     margin: float = 0.10,
+                     linewidth: float = 1.0,
+                     serif: bool = True,
+                     twin_scale: str = "off",
+                     twin_threshold: float = 50.0,
+                     legend: str = "figure",
+                     seed: int = 42):
+    """n_series random REAL windows on the left, GENERATED ones on the right.
+
+    Args:
+        channels:  subset of channel indices (None = all, the default).
+        center:    per-window, per-channel level removal applied BEFORE plotting.
+                   'none' (default) -> absolute values, exactly as the series are.
+                   'first' -> x_t - x_0 ; 'mean' -> x_t - mean_t(x). Centring is the
+                   only way to compare AMPLITUDE across panels when windows sit at
+                   very different levels (for stocks the window level spans 53 to
+                   1228 while the within-window range is ~10% of the level), but it
+                   is a transformation of the data, so it is off by default.
+        share_y:   'row' (default) -> both panels of a row share limits, so real and
+                   generated are on one scale; 'all'; 'none' -> per-panel autoscale.
+        twin_scale: 'off' (default) -> every channel on one axis, at its true scale,
+                   whichever channel dominates. 'auto' -> channels whose typical
+                   magnitude differs by more than twin_threshold move to a right-hand
+                   twin axis (dashed, labelled "(right)"); useful for OHLCV, where
+                   Volume is ~1.6e4x the price channels.
+                legend:    'figure' (one legend for the whole grid, default), 'panel', 'none'.
+    """
+    save_path = Path(save_path)
+    rng = np.random.default_rng(seed)
+
+    idx_r = rng.choice(len(real), n_series, replace=False)
+    idx_g = rng.choice(len(generated), n_series, replace=False)
+
+    # ---- remove the per-window level (vectorised over the whole array) ----------
+    if center == "first":
+        real = real - real[:, :1, :]
+        generated = generated - generated[:, :1, :]
+    elif center == "mean":
+        real = real - real.mean(axis=1, keepdims=True)
+        generated = generated - generated.mean(axis=1, keepdims=True)
+    elif center != "none":
+        raise ValueError(f"Unknown center='{center}' (use 'first', 'mean' or 'none')")
+
+    n_feat = real.shape[2]
+    chans = list(range(n_feat)) if channels is None else list(channels)
+    t = np.arange(real.shape[1])
+
+    sel = np.concatenate([real[idx_r], generated[idx_g]], axis=0)
+
+    # ---- split channels by order of magnitude ----------------------------------
+    primary, secondary = list(chans), []
+    if twin_scale == "auto" and len(chans) > 1:
+        mag = np.array([np.median(np.abs(sel[:, :, d])) for d in chans])
+        mag = np.where(mag == 0, np.finfo(float).eps, mag)
+        if mag.max() / mag.min() > twin_threshold:
+            cut = np.sqrt(mag.max() * mag.min())
+            primary = [d for d, m in zip(chans, mag) if m <= cut]
+            secondary = [d for d, m in zip(chans, mag) if m > cut]
+
+    if len(chans) <= 10:
+        cmap = [plt.get_cmap("tab10")(k % 10) for k in range(len(chans))]
+    else:
+        cmap = list(plt.get_cmap("viridis")(np.linspace(0, 0.95, len(chans))))
+    color = {d: cmap[k] for k, d in enumerate(chans)}
+
+    col_specs = [("Real samples", real, idx_r), ("Generated samples", generated, idx_g)]
+
+    def _limits(windows, group):
+        if not group:
+            return None
+        lo = min(float(w[:, group].min()) for w in windows)
+        hi = max(float(w[:, group].max()) for w in windows)
+        pad = margin * (hi - lo) if hi > lo else (abs(hi) * 0.05 + 1e-9)
+        return lo - pad, hi + pad
+
+    all_windows = [real[i] for i in idx_r] + [generated[i] for i in idx_g]
+    if share_y == "all":
+        glob_p, glob_s = _limits(all_windows, primary), _limits(all_windows, secondary)
+
+    rc = {"font.family": "serif", "mathtext.fontset": "dejavuserif"} if serif else {}
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(n_series, 2, figsize=(10, 1.9 * n_series), squeeze=False)
+        fig_handles, fig_labels = [], []
+
+        for row in range(n_series):
+            row_windows = [data[idx[row]] for _, data, idx in col_specs]
+            if share_y == "row":
+                lim_p, lim_s = _limits(row_windows, primary), _limits(row_windows, secondary)
+            elif share_y == "all":
+                lim_p, lim_s = glob_p, glob_s
+            else:
+                lim_p = lim_s = None
+
+            for col, (title, _, _) in enumerate(col_specs):
+                ax = axes[row][col]
+                window = row_windows[col]
+                handles, labels = [], []
+
+                for d in primary:
+                    ln, = ax.plot(t, window[:, d], color=color[d], linewidth=linewidth)
+                    handles.append(ln); labels.append(f"Feature {d}")
+                if lim_p is not None:
+                    ax.set_ylim(*lim_p)
+                ax.tick_params(labelsize=7)
+                if center != "none":
+                    ax.axhline(0.0, color="0.6", linewidth=0.6, zorder=0)
+
+                if secondary:
+                    ax2 = ax.twinx()
+                    for d in secondary:
+                        ln, = ax2.plot(t, window[:, d], color=color[d],
+                                       linewidth=linewidth, linestyle="--")
+                        handles.append(ln); labels.append(f"Feature {d} (right)")
+                    if lim_s is not None:
+                        ax2.set_ylim(*lim_s)
+                    ax2.tick_params(labelsize=7)
+                    ax2.yaxis.get_offset_text().set_fontsize(6)
+
+                if not fig_handles:
+                    fig_handles, fig_labels = handles, labels
+                if legend == "panel":
+                    ax.legend(handles, labels, fontsize=6, loc="best", framealpha=0.65,
+                              facecolor="white", edgecolor="none", handlelength=1.4,
+                              borderpad=0.25, labelspacing=0.25)
+                if row == 0:
+                    ax.set_title(title, fontsize=11)
+
+        # A single legend above the grid keeps every panel free of overlay.
+        if legend == "figure" and fig_handles:
+            fig.legend(fig_handles, fig_labels, fontsize=8, loc="upper center",
+                       bbox_to_anchor=(0.5, 1.02), ncol=min(len(fig_labels), 6),
+                       frameon=False, handlelength=1.6)
+            plt.tight_layout(rect=(0, 0, 1, 0.975))
+        else:
+            plt.tight_layout()
+
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+
+    note = f", twin axis for {secondary}" if secondary else ""
+    print(f"[viz] {n_series} real vs {n_series} generated series saved to {save_path} "
+          f"(channels={chans}, center='{center}', share_y='{share_y}'{note})")
+
+
+# ----------------------------------------------------------------------------------
+# Driver — read the arrays sample.py wrote, then plot everything
+# ----------------------------------------------------------------------------------
+
+def visualize(results_folder, config, run_name, long_len=24, n_tsne=1000, tsne_iter=300,
+              n_series=5, channels=None, center="none", density_agg="pooled",
+              share_y="row",
+              twin_scale="off", original_units=True, seed=42, real=None, generated=None):
+    """Produce all three figures into <results_folder>.
+
+    Pass `real`/`generated` to skip disk entirely (main.py already has them in memory).
+    """
+    results_folder = Path(results_folder)
+    p = config["dataloader"]["train_dataset"]["params"]
+    # Generator-style datasets (MuJoCoDataset) define no `name`; those classes default
+    # it to the run label, so fall back to run_name rather than a literal.
+    dataset_name, window = p.get("name", run_name), p.get("window", 24)
+
+    if real is None or generated is None:
+        real_p, gen_p = locate_arrays(results_folder, dataset_name, run_name,
+                                      window=window, long_len=long_len)
+        print(f"[viz] real={real_p.name}  generated={gen_p.name}")
+        real = np.load(real_p) if real is None else real
+        generated = np.load(gen_p) if generated is None else generated
+
+    real = np.asarray(real, dtype=np.float64)
+    generated = np.asarray(generated, dtype=np.float64)
+    if real.shape[1:] != generated.shape[1:]:
+        raise ValueError(f"(T, D) mismatch: real {real.shape[1:]} vs "
+                         f"generated {generated.shape[1:]}")
+
+    real_s, gen_s, n_used = align_and_minmax_scale(real, generated, seed=seed)
+    print(f"[viz] aligned + min-max scaled: {real_s.shape} ({n_used} per class)")
+
+    plot_tsne(real_s, gen_s, results_folder / "tsne.png", n_tsne=n_tsne,
+              n_iter=tsne_iter, seed=seed)
+    plot_density(real_s, gen_s, results_folder / "probability_density.png",
+                 agg=density_agg, seed=seed)
+
+    bounds = _scaler_bounds(config) if original_units else None
+    plot_series_grid(to_original_units(real, bounds), to_original_units(generated, bounds),
+                     results_folder / "samples_grid.png",
+                     n_series=n_series, channels=channels, center=center,
+                     share_y=share_y, twin_scale=twin_scale, seed=seed)
+
+
+if __name__ == "__main__":
+    import argparse, os
+
+    parser = argparse.ArgumentParser(
+        description="Rebuild the FlowTS t-SNE / density / sample-grid figures")
+    parser.add_argument("--config_file", type=str, required=True)
+    parser.add_argument("--name", type=str, required=True,
+                        help="Run label used in ddpm_fake_<name>_<long_len>.npy")
+    parser.add_argument("--results_folder", type=str, default=None,
+                        help="Defaults to $results_folder, as in main.py")
+    parser.add_argument("--long_len", type=int, default=24)
+    parser.add_argument("--n_tsne", type=int, default=1000,
+                        help="Windows per class in the t-SNE; <=0 uses all")
+    parser.add_argument("--tsne_iter", type=int, default=300,
+                        help="t-SNE iterations; 300 = WaveletDiff shipped code, "
+                             "1000 = converged (paper-scale embedding)")
+    parser.add_argument("--n_plot_series", type=int, default=5)
+    parser.add_argument("--channels", type=int, nargs="+", default=None)
+    parser.add_argument("--center", type=str, default="none",
+                        choices=["first", "mean", "none"])
+    parser.add_argument("--share_y", type=str, default="row",
+                        choices=["row", "all", "none"])
+    parser.add_argument("--twin_scale", type=str, default="off", choices=["off", "auto"])
+    parser.add_argument("--normalized_grid", action="store_true",
+                        help="Keep the grid in [0, 1] instead of original data units")
+    parser.add_argument("--density_agg", type=str, default="pooled",
+                        choices=["pooled", "mean"],
+                        help="pooled = every value (strict); mean = channel-mean "
+                             "first, as Diffusion-TS/FlowTS plot (much weaker)")
+    parser.add_argument("--seed", type=int, default=42)
+    a = parser.parse_args()
+
+    # yaml directly rather than Utils.io_utils.load_yaml_config: that module imports
+    # torch, which this script does not need.
+    import yaml
+    with open(a.config_file) as fh:
+        cfg = yaml.safe_load(fh)
+    rf = a.results_folder or os.environ.get("results_folder")
+    if rf is None:
+        raise SystemExit("Set --results_folder or export results_folder=...")
+    visualize(rf, cfg, a.name, long_len=a.long_len,
+              n_tsne=a.n_tsne, tsne_iter=a.tsne_iter, n_series=a.n_plot_series,
+              channels=a.channels,
+              center=a.center, density_agg=a.density_agg, share_y=a.share_y,
+              twin_scale=a.twin_scale,
+              original_units=not a.normalized_grid, seed=a.seed)

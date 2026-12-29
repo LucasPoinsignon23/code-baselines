@@ -1,0 +1,52 @@
+
+============================================================
+Evaluating: imagentime_energy_T512_s1
+Seed: 1
+Real data shape:      (19224, 512, 28)
+Generated data shape: (10000, 512, 28)
+============================================================
+
+WARNING: using 10000 samples from real data to match generated.
+### Discriminative Score ###
+  Iter 0: 0.377000
+  Iter 1: 0.450000
+  Iter 2: 0.102750
+  Iter 3: 0.411750
+  Iter 4: 0.070500
+Final Score: 0.282 ± 0.162
+
+### Predictive Score ###
+  Iter 0: 0.241369
+  Iter 1: 0.243260
+  Iter 2: 0.241322
+  Iter 3: 0.243391
+  Iter 4: 0.242900
+Final Score: 0.242 ± 0.001
+
+### Context-FID Score ###
+  Iter 0: 0.078786
+  Iter 1: 0.076212
+  Iter 2: 0.080129
+  Iter 3: 0.077952
+  Iter 4: 0.068113
+Final Score: 0.076 ± 0.004
+
+### Cross-Correlation Score ###
+  Iter 0: 0.588143
+  Iter 1: 0.550726
+  Iter 2: 0.707206
+  Iter 3: 0.608539
+  Iter 4: 0.937906
+Final Score: 0.679 ± 0.140
+
+
+============================================================
+SUMMARY: imagentime_energy_T512_s1
+============================================================
+Discriminative:    0.282 ± 0.162
+Predictive:        0.242 ± 0.001
+Context-FID:       0.076 ± 0.004
+Cross-Correlation: 0.679 ± 0.140
+============================================================
+
+Memorization: median NN distance generated->train 21.304 | train->train (non-overlapping) 102.076 | ratio 0.209

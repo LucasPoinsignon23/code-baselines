@@ -1,0 +1,46 @@
+# One .gitignore for the whole repository.
+# Do not add generic folder names such as data/, lib/, models/ or build/ here:
+# they are source folders in several baselines (GT-GAN/lib, wavelet_flow_matching/src/data, ...).
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+
+# Environments and secrets
+.venv/
+venv/
+.env
+kaggle.json
+
+# Run outputs
+outputs/
+OUTPUT/
+Checkpoints_*/
+model_checkpoints/
+lightning_logs/
+wandb/
+
+# Weights and generated arrays
+*.ckpt
+*.pt
+*.pth
+*.npy
+# ... except the 24-step MuJoCo dataset (13 MB)
+!mujoco_24.npy
+!mujoco.npy
+
+# Cluster logs
+*.log
+*.err
+*.out
+slurm-*
+
+# OS and editors
+.DS_Store
+__MACOSX/
+.idea/
+.vscode/

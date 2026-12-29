@@ -1,0 +1,75 @@
+# All hyperparameters of the model, training, wavelet transform and sampling
+
+seed: 2
+
+# Training configuration
+training:
+  epochs: 2400
+  batch_size: 512
+  save_model: true
+  eval_every: 0              # run the generation metrics every N epochs during training, 0 = never
+  eval_iterations: 5         # repeats per metric when eval_every > 0
+
+# Model architecture
+model:
+  d_model: 256               # must be divisible by n_heads
+  depth: 8
+  n_heads: 8
+  time_embed_dim: 128
+  dropout: 0.1
+  mlp_ratio: 4.0             # hidden width of the MLP in each block = mlp_ratio * d_model
+  channel_embedding: true    # add a learned channel embedding to each token (off = ablation)
+
+# Loss
+loss:
+  strategy: "standard"       # "standard": MSE over all coefficients, "level_mean": sum_l MSE_l
+
+
+# Wavelet configuration
+wavelet:
+  type: "auto"               # "auto", "db2", "sym2", "coif1", "bior2.2", "rbio2.2",...
+  levels: "auto"             # number of decomposition levels or "auto"
+  mode: "periodization"      # boundary handling, "periodization" or "symmetric"
+  learnable: false           # learn the wavelet
+  lr_mult: 0.5               # angle learning rate = (onecycle_max_lr or lr) * lr_mult
+  standardize_levels: false  # scale each level to unit variance (undone at sampling), learnable must be false
+
+# Deterministic Euler ODE
+sampling:
+  fm_num_steps: 100
+  fm_alpha: 1.0
+  fm_t_sampling: "logitnorm"  # "uniform" or "logitnorm"
+  fm_t_loc: 0.0
+  fm_t_scale: 1.0
+
+# Exponential moving average of the weights
+ema:
+  enabled: true
+  decay: 0.999
+  update_every: 1
+  start_step: 0
+
+# Data configuration
+data:
+  normalize_data: true
+  data_dir: "../data"
+
+# Optimizer and scheduler
+optimizer:
+  scheduler_type: "onecycle"  # "onecycle", "cosine", "cosine_warmup", "plateau", "plateau_warmup"
+  warmup_epochs: 50          # only used by cosine_warmup / plateau_warmup
+  lr: 0.0002                 # base lr; with onecycle the schedule is set by onecycle_max_lr
+  onecycle_max_lr: 6.0e-4
+  onecycle_pct_start: 0.06   # fraction of training spent ramping to the peak
+  weight_decay: 1.0e-5
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+
+# Dataset configuration
+dataset:
+  name: "etth1"     #  "etth1", "etth2", "stocks", "exchange_rate", "eeg", "energy", "mujoco"
+  seq_len: 24
+
+# Output paths
+paths:
+  output_dir: "../outputs"

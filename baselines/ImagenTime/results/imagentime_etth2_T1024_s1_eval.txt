@@ -1,0 +1,52 @@
+
+============================================================
+Evaluating: imagentime_etth2_T1024_s1
+Seed: 1
+Real data shape:      (16397, 1024, 7)
+Generated data shape: (10000, 1024, 7)
+============================================================
+
+WARNING: using 10000 samples from real data to match generated.
+### Discriminative Score ###
+  Iter 0: 0.002250
+  Iter 1: 0.001250
+  Iter 2: 0.022750
+  Iter 3: 0.017500
+  Iter 4: 0.026250
+Final Score: 0.014 ± 0.010
+
+### Predictive Score ###
+  Iter 0: 0.086923
+  Iter 1: 0.108917
+  Iter 2: 0.085262
+  Iter 3: 0.083766
+  Iter 4: 0.092283
+Final Score: 0.091 ± 0.009
+
+### Context-FID Score ###
+  Iter 0: 0.048817
+  Iter 1: 0.054185
+  Iter 2: 0.052307
+  Iter 3: 0.047047
+  Iter 4: 0.047990
+Final Score: 0.050 ± 0.003
+
+### Cross-Correlation Score ###
+  Iter 0: 0.039327
+  Iter 1: 0.063075
+  Iter 2: 0.035149
+  Iter 3: 0.023836
+  Iter 4: 0.037716
+Final Score: 0.040 ± 0.013
+
+
+============================================================
+SUMMARY: imagentime_etth2_T1024_s1
+============================================================
+Discriminative:    0.014 ± 0.010
+Predictive:        0.091 ± 0.009
+Context-FID:       0.050 ± 0.003
+Cross-Correlation: 0.040 ± 0.013
+============================================================
+
+Memorization: median NN distance generated->train 15.281 | train->train (non-overlapping) 53.028 | ratio 0.288

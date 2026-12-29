@@ -1,0 +1,51 @@
+
+============================================================
+Evaluating: imagentime_stocks_T512_s3
+Seed: 3
+Real data shape:      (3174, 512, 6)
+Generated data shape: (10000, 512, 6)
+============================================================
+
+### Discriminative Score ###
+  Iter 0: 0.044882
+  Iter 1: 0.053543
+  Iter 2: 0.047244
+  Iter 3: 0.045669
+  Iter 4: 0.045669
+Final Score: 0.047 ± 0.003
+
+### Predictive Score ###
+  Iter 0: 0.032843
+  Iter 1: 0.032960
+  Iter 2: 0.032990
+  Iter 3: 0.032858
+  Iter 4: 0.032904
+Final Score: 0.033 ± 0.000
+
+### Context-FID Score ###
+  Iter 0: 0.098174
+  Iter 1: 0.082885
+  Iter 2: 0.079582
+  Iter 3: 0.116158
+  Iter 4: 0.097829
+Final Score: 0.095 ± 0.013
+
+### Cross-Correlation Score ###
+  Iter 0: 0.012079
+  Iter 1: 0.010386
+  Iter 2: 0.015443
+  Iter 3: 0.015892
+  Iter 4: 0.012680
+Final Score: 0.013 ± 0.002
+
+
+============================================================
+SUMMARY: imagentime_stocks_T512_s3
+============================================================
+Discriminative:    0.047 ± 0.003
+Predictive:        0.033 ± 0.000
+Context-FID:       0.095 ± 0.013
+Cross-Correlation: 0.013 ± 0.002
+============================================================
+
+Memorization: median NN distance generated->train 5.175 | train->train (non-overlapping) 33.900 | ratio 0.153

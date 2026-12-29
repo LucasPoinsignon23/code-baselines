@@ -1,0 +1,51 @@
+
+============================================================
+Evaluating: imagentime_mujoco_T512_s1
+Seed: 1
+Real data shape:      (10000, 512, 14)
+Generated data shape: (10000, 512, 14)
+============================================================
+
+### Discriminative Score ###
+  Iter 0: 0.008750
+  Iter 1: 0.016750
+  Iter 2: 0.014750
+  Iter 3: 0.010000
+  Iter 4: 0.007500
+Final Score: 0.012 ± 0.004
+
+### Predictive Score ###
+  Iter 0: 0.002456
+  Iter 1: 0.003938
+  Iter 2: 0.004717
+  Iter 3: 0.003229
+  Iter 4: 0.002748
+Final Score: 0.003 ± 0.001
+
+### Context-FID Score ###
+  Iter 0: 0.039083
+  Iter 1: 0.038782
+  Iter 2: 0.041346
+  Iter 3: 0.039777
+  Iter 4: 0.041605
+Final Score: 0.040 ± 0.001
+
+### Cross-Correlation Score ###
+  Iter 0: 0.145373
+  Iter 1: 0.124000
+  Iter 2: 0.144769
+  Iter 3: 0.108661
+  Iter 4: 0.150395
+Final Score: 0.135 ± 0.016
+
+
+============================================================
+SUMMARY: imagentime_mujoco_T512_s1
+============================================================
+Discriminative:    0.012 ± 0.004
+Predictive:        0.003 ± 0.001
+Context-FID:       0.040 ± 0.001
+Cross-Correlation: 0.135 ± 0.016
+============================================================
+
+Memorization: median NN distance generated->train 35.118 | train->train (non-overlapping) 46.684 | ratio 0.752

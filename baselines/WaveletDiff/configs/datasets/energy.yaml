@@ -1,0 +1,14 @@
+# Energy (Appliances energy prediction) dataset specific configuration
+dataset:
+  name: "energy"
+  seq_len: 24
+
+# Dataset-specific training adjustments
+training:
+  batch_size: 512
+  epochs: 5000
+
+# Wavelet settings
+wavelet:
+  type: "db2"
+  levels: "auto"

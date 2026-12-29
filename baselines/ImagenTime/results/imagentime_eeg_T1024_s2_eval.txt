@@ -1,0 +1,52 @@
+
+============================================================
+Evaluating: imagentime_eeg_T1024_s2
+Seed: 2
+Real data shape:      (13957, 1024, 14)
+Generated data shape: (10000, 1024, 14)
+============================================================
+
+WARNING: using 10000 samples from real data to match generated.
+### Discriminative Score ###
+  Iter 0: 0.022750
+  Iter 1: 0.046750
+  Iter 2: 0.014750
+  Iter 3: 0.006500
+  Iter 4: 0.015000
+Final Score: 0.021 ± 0.014
+
+### Predictive Score ###
+  Iter 0: 0.000131
+  Iter 1: 0.000132
+  Iter 2: 0.000125
+  Iter 3: 0.000134
+  Iter 4: 0.000128
+Final Score: 0.000 ± 0.000
+
+### Context-FID Score ###
+  Iter 0: 0.337200
+  Iter 1: 0.255378
+  Iter 2: 0.259974
+  Iter 3: 0.308004
+  Iter 4: 0.309732
+Final Score: 0.294 ± 0.031
+
+### Cross-Correlation Score ###
+  Iter 0: 0.331269
+  Iter 1: 0.569155
+  Iter 2: 0.262253
+  Iter 3: 0.351203
+  Iter 4: 0.414240
+Final Score: 0.386 ± 0.104
+
+
+============================================================
+SUMMARY: imagentime_eeg_T1024_s2
+============================================================
+Discriminative:    0.021 ± 0.014
+Predictive:        0.000 ± 0.000
+Context-FID:       0.294 ± 0.031
+Cross-Correlation: 0.386 ± 0.104
+============================================================
+
+Memorization: median NN distance generated->train 14.040 | train->train (non-overlapping) 42.445 | ratio 0.331
