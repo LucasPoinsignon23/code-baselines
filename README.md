@@ -17,7 +17,7 @@ compared to.
     ├── SigDiffusions/
     ├── GT-GAN/
     ├── KoVAE/
-    └── ImagenTime/            evaluation results only
+    └── ImagenTime/
 ```
 
 Each folder is self-contained: it has its own dependencies, its own copy of the data, and its own README.
@@ -53,7 +53,7 @@ All options are described in [wavelet_flow_matching/README.md](wavelet_flow_matc
 | `SigDiffusions` | [Barancikova et al., ICLR 2025](https://openreview.net/forum?id=Y8KK9kjgIK) | see the paper | `requirements.txt` | `run_benchmark.py` |
 | `GT-GAN` | Jeon et al., NeurIPS 2022 | [Jinsung-Jeon/GT-GAN](https://github.com/Jinsung-Jeon/GT-GAN) (`360c79e`) | `environment.yaml` | `GTGAN.py` |
 | `KoVAE` | Naiman et al., ICLR 2024 | [azencot-group/KoVAE](https://github.com/azencot-group/KoVAE) (`bf8cc95`) | `environment.yml` | `run_regular.py` |
-| `ImagenTime` | [Naiman et al., NeurIPS 2024](https://arxiv.org/abs/2410.19538) | [azencot-group/ImagenTime](https://github.com/azencot-group/ImagenTime) | – | – |
+| `ImagenTime` | [Naiman et al., NeurIPS 2024](https://arxiv.org/abs/2410.19538) | [azencot-group/ImagenTime](https://github.com/azencot-group/ImagenTime) (`f372626`) | `requirements.yaml` | `run_unconditional.py` |
 
 ### Example runs (ETTh1)
 
@@ -69,6 +69,9 @@ cd baselines/GT-GAN && python GTGAN.py --data etth1 --seq-len 64 --seed 1 --name
 
 # KoVAE
 cd baselines/KoVAE && python run_regular.py --dataset etth1 --seq_len 64 --seed 1 --name kovae_etth1_T64_s1
+
+# ImagenTime
+cd baselines/ImagenTime && python run_unconditional.py --dataset etth1 --seq_len 64 --seed 1 --name imagentime_etth1_T64_s1
 
 # Diffusion-TS: train, then sample
 cd baselines/Diffusion-TS
@@ -90,14 +93,14 @@ python cmd/sample.py model_id=<run_id>
 
 ### Changes to the official code
 
-- **WaveletDiff, SigDiffusions, GT-GAN, KoVAE**: adapted to the seven datasets and to our evaluation. The changes are
+- **WaveletDiff, SigDiffusions, GT-GAN, KoVAE, ImagenTime**: adapted to the seven datasets and to our evaluation. The changes are
   listed in each README and in the docstring of each entry point.
 - **FourierDiffusion**: `src/fdiff/dataloaders/shared_datasets.py` adds the benchmark datasets.
 - **FlowTS**: the official repository does not include the `engine/` package. It is reconstructed from Diffusion-TS, see
   `engine/README_RECONSTRUCTED.md`.
 - **Diffusion-TS, FlowTS, FourierDiffusion**: `visualization.py` is added.
-- **ImagenTime**: `results/` contains the evaluation logs `imagentime_<dataset>_T<length>_s<seed>_eval.txt` for
-  T = 512 and 1024 and three seeds. The model code is not included.
+
+The evaluation logs of ImagenTime for T = 512 and 1024 (three seeds) are in `baselines/ImagenTime/results/`.
 
 ## Datasets
 
@@ -108,14 +111,15 @@ MuJoCo at length 24 only, in the folders that use it. Longer MuJoCo windows are 
 python generate_mujoco.py --n 10000 --window 32 64 128 --seed 123 --data_dir data
 ```
 
-from `wavelet_flow_matching/`, `baselines/SigDiffusions/`, `baselines/GT-GAN/` or `baselines/KoVAE/`. GT-GAN and KoVAE
-also need `24` in the list.
+from `wavelet_flow_matching/`, `baselines/SigDiffusions/`, `baselines/GT-GAN/`, `baselines/KoVAE/` or
+`baselines/ImagenTime/`. GT-GAN, KoVAE and ImagenTime also need `24` in the list.
 
 ## Evaluation
 
 Four metrics, lower is better: discriminative score, predictive score, Context-FID and cross-correlation, each computed
 five times. `evaluation/evaluate.py` reads `real_samples.npy` and `generated_samples.npy` from
-`outputs/<experiment_name>/`. The same metric code is used in our folder, WaveletDiff, SigDiffusions, GT-GAN and KoVAE.
+`outputs/<experiment_name>/`. The same metric code is used in our folder, WaveletDiff, SigDiffusions, GT-GAN, KoVAE and
+ImagenTime.
 
 Diffusion-TS, FlowTS and FourierDiffusion save their samples under other names and formats. To evaluate them, save the
 real and generated windows as two arrays of shape `(N, T, channels)` under the names above, then run, from
